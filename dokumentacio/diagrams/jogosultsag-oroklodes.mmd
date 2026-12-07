@@ -1,0 +1,21 @@
+sequenceDiagram
+    participant B as Béla (nem tulajdonos)
+    participant G as ResourceAccessGuard
+    participant P as PermissionsService
+    participant D as PostgreSQL
+
+    Note over B,D: Anna megosztotta a "Közös projekt" mappát Bélával (EDIT)
+    B->>G: GET /api/files/:id (a mappán belüli fájl, közvetlenül nincs megosztva)
+    G->>P: hasFileAccess(bélaId, fileId, VIEW)
+    P->>D: File.ownerId, File.folderId
+    alt tulajdonos
+        P-->>G: true (rövidzár)
+    else nem tulajdonos
+        P->>D: Permission közvetlenül a fájlon?
+        D-->>P: nincs találat
+        P->>P: hasInheritedAccess(bélaId, folderId, VIEW)
+        P->>D: egyetlen lekérdezés: WITH RECURSIVE ancestors (a mappa és összes felmenője),<br/>majd Permission WHERE userId = Béla AND resourceId IN (ancestors)
+        D-->>P: Közös projekt → EDIT
+        P-->>G: true (örökölt jogosultság)
+    end
+    G-->>B: 200 OK (a guard továbbengedi, a FilesController kiszolgálja) — a fájl elérhető,<br/>annak ellenére, hogy csak a mappa van megosztva

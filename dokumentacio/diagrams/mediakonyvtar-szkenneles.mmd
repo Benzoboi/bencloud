@@ -1,0 +1,52 @@
+sequenceDiagram
+    participant K as Kliens (MediaLibraryBrowser)
+    participant L as MediaLibraryService
+    participant S as ScannerService (háttérben)
+    participant D as PostgreSQL
+    participant O as OmdbClient
+    participant X as OMDb (külső szolgáltatás)
+    participant T as StorageService (lemez)
+
+    K->>L: POST /api/libraries/:id/scan
+    L->>D: MediaLibrary.findUnique — tulajdonos ellenőrzése
+    alt már fut szkennelés
+        L-->>K: 409 Conflict
+    else szkennelés indítható
+        L->>S: start(library) — fire-and-forget
+        L-->>K: 202 { state: RUNNING }
+        S->>D: epizód nélkül maradt sorozatok törlése
+        S->>T: a törölt sorozatok borítóinak eltávolítása
+        S->>D: rekurzív CTE — a részfa még nem indexelt videófájljai
+        opt OMDB_API_KEY beállítva
+            S->>D: UNMATCHED címek lekérdezése
+            loop minden besorolatlan cím
+                S->>O: findByTitle(parsedTitle, év)
+                O->>X: GET ?t=…&y=…&type=…
+                X-->>O: találat vagy "not found"
+                S->>T: borító letöltése és mentése (posters/)
+                S->>D: MediaTitle.update(MATCHED)
+            end
+        end
+        alt MOVIE könyvtár
+            loop minden új fájl
+                S->>S: parseMovieName(fájlnév)
+                S->>O: findByTitle(cím, év, movie)
+                S->>D: MediaTitle.create(MATCHED vagy UNMATCHED)
+            end
+        else SERIES könyvtár
+            S->>S: parseEpisodeName + csoportosítás sorozatcím szerint
+            loop minden sorozat
+                S->>O: findByTitle(sorozatcím, series) — sorozatonként 1 kérés
+                loop minden érintett évad
+                    S->>O: getSeason(imdbId, évad) — évadonként 1 kérés
+                end
+                S->>D: MediaEpisode.create(név, dátum, értékelés)
+            end
+        end
+        Note over S,X: "Request limit reached" esetén kivétel: state = FAILED, a következő szkennelés folytatja
+        S->>D: MediaLibrary.update(lastScanAt)
+    end
+    loop 1,5 másodpercenként, amíg state = RUNNING
+        K->>L: GET /api/libraries/:id/scan
+        L-->>K: { state, total, processed, matched, unmatched }
+    end

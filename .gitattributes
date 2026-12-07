@@ -1,0 +1,2 @@
+# A bash szkriptek minden gépen LF sorvéggel kerüljenek ki (Git Bash, konténer)
+*.sh text eol=lf

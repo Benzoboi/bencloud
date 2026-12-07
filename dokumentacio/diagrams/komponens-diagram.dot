@@ -1,0 +1,69 @@
+// Komponensdiagram - otthoni média- és fájlszerver (BenzoLak), a végleges rendszer.
+// Ugyanaz a tartalom, mint a komponens-diagram.mmd fájlban, Graphviz-elrendezéssel
+// (a dolgozat 1. ábrája ebből készül). Renderelés: dot -Tpng -Gdpi=300 komponens-diagram.dot
+digraph komponens {
+    graph [fontname="Liberation Sans", fontsize=12, rankdir=TB, compound=true, newrank=true,
+           nodesep=0.22, ranksep=0.42, pad=0.1];
+    node  [shape=box, style="rounded,filled", fillcolor="#f2f2f2", color="#555555",
+           fontname="Liberation Sans", fontsize=11, margin="0.10,0.05"];
+    edge  [fontname="Liberation Sans", fontsize=10, color="#444444", arrowsize=0.7];
+
+    B    [label="Böngésző", style="filled", fillcolor="white"];
+    OMDB [label="OMDb API\nopcionális, külső szolgáltatás", style="rounded,dashed,filled", fillcolor="white"];
+
+    subgraph cluster_host {
+        label="Otthoni szerver – Docker Compose"; style="rounded"; color="#222222"; fontsize=12;
+
+        N  [label="nginx konténer\nreverse proxy, egyetlen belépési pont"];
+        FE [label="frontend konténer\nNext.js szerver"];
+
+        subgraph cluster_be {
+            label="backend konténer – NestJS"; style="rounded"; color="#444444";
+
+            subgraph cluster_onallo {
+                label="Önálló modulok"; style="dashed"; color="#777777";
+                AUTH   [label="AuthModule\nregisztráció, bejelentkezés, JWT"];
+                USERS  [label="UsersModule\nprofil, admin, felhasználókereső"];
+                SEARCH [label="SearchModule\nnévtöredékes keresés"];
+                TRASH  [label="TrashModule\nlomtár"];
+            }
+            subgraph cluster_res {
+                label="Erőforrás-modulok"; style="dashed"; color="#777777";
+                FOLDERS [label="FoldersModule\nmappák"];
+                FILES   [label="FilesModule\nfeltöltés, letöltés, másolás"];
+                MEDIA   [label="MediaModule\nminiatűr, stream, átalakítás"];
+                LIB     [label="MediaLibraryModule\nszkennelés, OMDb-kliens"];
+            }
+            subgraph cluster_infra {
+                label="Közös szolgáltatások"; style="dashed"; color="#777777";
+                PERM    [label="PermissionsModule\nResourceAccessGuard, megosztás"];
+                STORAGE [label="StorageModule\nStorageService"];
+                PRISMA  [label="PrismaModule\nPrismaService – minden modul\nezen keresztül éri el az adatbázist"];
+            }
+        }
+
+        DB  [label="postgres konténer\nPostgreSQL 16", shape=cylinder, style="filled"];
+        VOL [label="media_storage kötet\nfájlok, miniatűrök,\nátalakított videók, borítók", shape=folder, style="filled"];
+    }
+
+    // a modulok soronként egymás mellett
+    { rank=same; AUTH; USERS; SEARCH; TRASH; }
+    { rank=same; FOLDERS; FILES; MEDIA; LIB; }
+    { rank=same; PERM; STORAGE; PRISMA; }
+    { rank=same; DB; VOL; }
+    AUTH -> USERS -> SEARCH -> TRASH [style=invis];
+    FOLDERS -> FILES -> MEDIA -> LIB [style=invis];
+    PERM -> STORAGE -> PRISMA [style=invis];
+
+    B  -> N  [label=" HTTP (HTTP_PORT,\n alapértelmezés: 80)"];
+    N  -> FE [label=" / (oldalak)"];
+    N  -> SEARCH [label=" /api/", lhead=cluster_be];
+    TRASH -> LIB [label=" FoldersService,\n FilesService", lhead=cluster_res];
+    FILES -> PERM [label=" jogosultság-\n ellenőrzés", style=dashed, ltail=cluster_res, lhead=cluster_infra];
+    MEDIA -> STORAGE [label=" fájlműveletek", ltail=cluster_res];
+    LIB -> OMDB [label=" cím + év", style=dashed];
+    PRISMA -> DB;
+    STORAGE -> VOL;
+
+    { rank=same; N; FE; }
+}

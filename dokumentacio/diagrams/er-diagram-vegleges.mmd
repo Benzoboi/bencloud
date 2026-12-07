@@ -1,0 +1,134 @@
+%% ER-diagram - otthoni média- és fájlszerver adatmodellje, a VÉGLEGES séma
+%% (app/backend/prisma/schema.prisma), az összes mezővel. A kezdeti séma: er-diagram.mmd.
+erDiagram
+    USER ||--o{ FOLDER : "birtokol"
+    USER ||--o{ FILE : "birtokol"
+    USER ||--o{ PERMISSION : "kap (grantee)"
+    USER ||--o{ SHARE_LINK : "hoz létre"
+    USER ||--o{ REFRESH_TOKEN : "rendelkezik"
+    USER ||--o{ MEDIA_LIBRARY : "birtokol"
+    FOLDER ||--o{ FOLDER : "almappa (self-relation)"
+    FOLDER ||--o{ FILE : "tartalmaz"
+    FOLDER ||--o{ MEDIA_LIBRARY : "könyvtár gyökérmappája"
+    FOLDER ||--o{ PERMISSION : "erőforrás (resourceType=FOLDER)"
+    FILE ||--o{ PERMISSION : "erőforrás (resourceType=FILE)"
+    FOLDER ||--o{ SHARE_LINK : "erőforrás"
+    FILE ||--o{ SHARE_LINK : "erőforrás"
+    MEDIA_LIBRARY ||--o{ MEDIA_TITLE : "tartalmaz"
+    MEDIA_TITLE ||--o{ MEDIA_EPISODE : "epizódjai (sorozat)"
+    FILE |o--o| MEDIA_TITLE : "film fájlja"
+    FILE ||--o| MEDIA_EPISODE : "epizód fájlja"
+
+    USER {
+        uuid id PK
+        string email UK
+        string username UK
+        string passwordHash "bcrypt"
+        enum role "ADMIN | USER"
+        boolean isActive "admin általi letiltás, FR-7"
+        datetime createdAt
+        datetime updatedAt
+    }
+
+    FOLDER {
+        uuid id PK
+        string name
+        uuid parentId FK "nullable - null = gyökér"
+        uuid ownerId FK
+        enum color "nullable - 8 színű paletta"
+        datetime deletedAt "nullable - lomtár"
+        datetime createdAt
+        datetime updatedAt
+    }
+
+    FILE {
+        uuid id PK
+        string name
+        uuid folderId FK
+        uuid ownerId FK
+        string mimeType
+        bigint sizeBytes
+        string storageKey UK "kulcs a StorageService-ben"
+        string thumbnailKey "nullable"
+        json audioTracks "nullable - ffprobe hangsávok"
+        datetime takenAt "nullable - EXIF felvételi idő"
+        datetime deletedAt "nullable - lomtár"
+        datetime createdAt
+        datetime updatedAt
+    }
+
+    PERMISSION {
+        uuid id PK
+        enum resourceType "FILE | FOLDER"
+        uuid resourceId "polimorf hivatkozás"
+        uuid userId FK "grantee"
+        enum accessLevel "VIEW | EDIT"
+        datetime createdAt
+    }
+
+    SHARE_LINK {
+        uuid id PK
+        string token UK
+        enum resourceType "FILE | FOLDER"
+        uuid resourceId
+        uuid createdById FK
+        string passwordHash "nullable"
+        datetime expiresAt "nullable"
+        enum accessLevel "VIEW | EDIT"
+        datetime createdAt
+    }
+
+    REFRESH_TOKEN {
+        uuid id PK
+        uuid userId FK
+        string tokenHash "SHA-256"
+        boolean revoked
+        datetime expiresAt
+        datetime createdAt
+    }
+
+    MEDIA_LIBRARY {
+        uuid id PK
+        string name
+        enum kind "MOVIE | SERIES"
+        uuid folderId FK
+        uuid ownerId FK
+        datetime lastScanAt "nullable"
+        datetime createdAt
+        datetime updatedAt
+    }
+
+    MEDIA_TITLE {
+        uuid id PK
+        uuid libraryId FK
+        enum kind "MOVIE | SERIES"
+        uuid fileId FK "nullable, egyedi - csak filmnél"
+        string imdbId "nullable"
+        string title
+        string parsedTitle "fájlnévből"
+        string year "nullable"
+        string plot "nullable"
+        string_array genres
+        string director "nullable"
+        string actors "nullable"
+        string runtime "nullable"
+        float imdbRating "nullable"
+        string posterKey "nullable - helyben tárolt borító"
+        enum matchStatus "MATCHED | UNMATCHED | MANUAL"
+        datetime createdAt
+        datetime updatedAt
+    }
+
+    MEDIA_EPISODE {
+        uuid id PK
+        uuid titleId FK
+        uuid fileId FK "egyedi"
+        int season
+        int episode
+        string name "nullable"
+        string plot "nullable"
+        string airDate "nullable"
+        float imdbRating "nullable"
+        datetime createdAt
+        datetime updatedAt
+    }

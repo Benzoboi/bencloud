@@ -1,0 +1,6 @@
+# Csak a médiakönyvtár API-tesztjéhez (10_mediakonyvtar_teszt.sh): a backend API-kulcs
+# nélkül indul (FR-26), akkor is, ha az app/.env-ben valódi OMDb-kulcs van beállítva.
+services:
+  backend:
+    environment:
+      OMDB_API_KEY: ""

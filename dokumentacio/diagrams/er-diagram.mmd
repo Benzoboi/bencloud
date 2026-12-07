@@ -1,0 +1,77 @@
+%% ER-diagram - otthoni média- és fájlszerver adatmodellje, a projekt KEZDETI sémája
+%% (prisma/migrations/20260727184604_init). A későbbi bővítéseket az 5.3 alfejezet sorolja fel.
+erDiagram
+    USER ||--o{ FOLDER : "birtokol"
+    USER ||--o{ FILE : "birtokol"
+    USER ||--o{ PERMISSION : "kap (grantee)"
+    USER ||--o{ SHARE_LINK : "hoz létre"
+    USER ||--o{ REFRESH_TOKEN : "rendelkezik"
+    FOLDER ||--o{ FOLDER : "al-mappa (self-relation)"
+    FOLDER ||--o{ FILE : "tartalmaz"
+    FOLDER ||--o{ PERMISSION : "erőforrás (resourceType=FOLDER)"
+    FILE ||--o{ PERMISSION : "erőforrás (resourceType=FILE)"
+    FOLDER ||--o{ SHARE_LINK : "erőforrás"
+    FILE ||--o{ SHARE_LINK : "erőforrás"
+
+    USER {
+        string id PK
+        string email UK
+        string username UK
+        string passwordHash
+        string role "ADMIN | USER"
+        boolean isActive "admin általi letiltáshoz, FR-7"
+        datetime createdAt
+        datetime updatedAt
+    }
+
+    FOLDER {
+        string id PK
+        string name
+        string parentId FK "nullable - null = gyökér"
+        string ownerId FK
+        datetime createdAt
+        datetime updatedAt
+    }
+
+    FILE {
+        string id PK
+        string name
+        string folderId FK
+        string ownerId FK
+        string mimeType
+        bigint sizeBytes
+        string storageKey UK "elérési kulcs a StorageService-ben"
+        string thumbnailKey "nullable"
+        datetime createdAt
+        datetime updatedAt
+    }
+
+    PERMISSION {
+        string id PK
+        string resourceType "FILE | FOLDER"
+        string resourceId
+        string userId FK "grantee"
+        string accessLevel "VIEW | EDIT"
+        datetime createdAt
+    }
+
+    SHARE_LINK {
+        string id PK
+        string token UK
+        string resourceType "FILE | FOLDER"
+        string resourceId
+        string createdById FK
+        string passwordHash "nullable"
+        datetime expiresAt "nullable"
+        string accessLevel "VIEW | EDIT"
+        datetime createdAt
+    }
+
+    REFRESH_TOKEN {
+        string id PK
+        string userId FK
+        string tokenHash
+        boolean revoked
+        datetime expiresAt
+        datetime createdAt
+    }

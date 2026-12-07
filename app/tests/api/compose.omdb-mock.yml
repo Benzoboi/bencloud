@@ -1,0 +1,7 @@
+# Csak a médiakönyvtár API-tesztjéhez (10_mediakonyvtar_teszt.sh): a backend a helyi
+# OMDb mock-szervert (omdb_mock.py) éri el a valódi szolgáltatás és kvótája helyett.
+services:
+  backend:
+    environment:
+      OMDB_API_KEY: teszt-kulcs
+      OMDB_BASE_URL: http://host.docker.internal:18765/

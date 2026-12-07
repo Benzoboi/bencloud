@@ -1,0 +1,258 @@
+// Otthoni média- és fájlszerver alkalmazás adatmodellje.
+// Részletes indoklás: ../../../dokumentacio/05-adatbazis-terv.md
+
+generator client {
+  provider     = "prisma-client"
+  output       = "../generated/prisma"
+  // A projekt CommonJS (a package.json-ban nincs "type": "module", a tsconfig
+  // "nodenext" módban CJS-t emittál) — explicit deklaráció nélkül a generátor
+  // alapértelmezetten ESM kimenetet állítana elő, ami a fordított CJS kóddal
+  // ütközve "exports is not defined in ES module scope" hibát okoz futásidőben.
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  ADMIN
+  USER
+}
+
+enum ResourceType {
+  FILE
+  FOLDER
+}
+
+enum AccessLevel {
+  VIEW
+  EDIT
+}
+
+/// Rögzített szín-paletta a mappákhoz (12. fejezet) — nem szabad hex-érték, hogy a
+/// választék a felületen egységes maradjon, és a validáció is triviális legyen.
+enum FolderColor {
+  BLUE
+  GREEN
+  RED
+  YELLOW
+  PURPLE
+  PINK
+  ORANGE
+  TEAL
+}
+
+model User {
+  id            String         @id @default(uuid())
+  email         String         @unique
+  username      String         @unique
+  passwordHash  String
+  role          Role           @default(USER)
+  isActive      Boolean        @default(true)
+  folders       Folder[]
+  files         File[]
+  permissions   Permission[]
+  shareLinks    ShareLink[]
+  refreshTokens RefreshToken[]
+  libraries     MediaLibrary[]
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+}
+
+model Folder {
+  id        String         @id @default(uuid())
+  name      String
+  parentId  String?
+  parent    Folder?        @relation("FolderTree", fields: [parentId], references: [id], onDelete: Cascade)
+  children  Folder[]       @relation("FolderTree")
+  ownerId   String
+  owner     User           @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  files     File[]
+  libraries MediaLibrary[]
+  /// Felületi jelölő szín (12.6 alfejezet) — kizárólag megjelenítési célú, a
+  /// jogosultságokat és a mappafát nem befolyásolja.
+  color     FolderColor?
+  /// Lomtárba helyezés időpontja (12.4 alfejezet); `null` = a mappa aktív. A törlés a
+  /// teljes részfára (almappák és fájlok) kaszkádolva ugyanezt az időbélyeget kapja.
+  deletedAt DateTime?
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+
+  @@index([parentId])
+  @@index([ownerId])
+  @@index([ownerId, deletedAt])
+}
+
+model File {
+  id           String        @id @default(uuid())
+  name         String
+  folderId     String
+  folder       Folder        @relation(fields: [folderId], references: [id], onDelete: Cascade)
+  ownerId      String
+  owner        User          @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  mimeType     String
+  sizeBytes    BigInt
+  storageKey   String        @unique
+  thumbnailKey String?
+  /// Videó fájloknál a beágyazott hangsávok metaadata (ffprobe-bal detektálva, feltöltéskor) —
+  /// `[{ index: number, language: string | null, codec: string }]`. Kép/audio fájloknál `null`.
+  audioTracks  Json?
+  /// Képeknél az EXIF felvételi időpontja (feltöltéskor, háttérben detektálva, 17. fejezet) —
+  /// a Galéria dátumtartomány szerinti szűkítéséhez. `null`, ha nincs EXIF-adat, vagy a
+  /// fájl nem kép; ilyenkor a szűrés a `createdAt` (feltöltési idő) mezőre esik vissza.
+  takenAt      DateTime?
+  /// Ha a fájl egy filmkönyvtár indexelt filmje, az ehhez tartozó metaadat-rekord (10. fejezet).
+  mediaTitle   MediaTitle?
+  /// Ha a fájl egy sorozatkönyvtár indexelt epizódja, az ehhez tartozó epizód-rekord (10. fejezet).
+  mediaEpisode MediaEpisode?
+  /// Lomtárba helyezés időpontja (12.4 alfejezet); `null` = a fájl aktív. A fizikai
+  /// tartalom a lomtárban is a tárolón marad — csak a végleges törlés szabadítja fel.
+  deletedAt    DateTime?
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  @@index([folderId])
+  @@index([ownerId])
+  @@index([ownerId, deletedAt])
+}
+
+model Permission {
+  id           String       @id @default(uuid())
+  resourceType ResourceType
+  resourceId   String
+  userId       String
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessLevel  AccessLevel
+  createdAt    DateTime     @default(now())
+
+  @@unique([resourceType, resourceId, userId])
+}
+
+model ShareLink {
+  id           String       @id @default(uuid())
+  token        String       @unique
+  resourceType ResourceType
+  resourceId   String
+  createdById  String
+  createdBy    User         @relation(fields: [createdById], references: [id], onDelete: Cascade)
+  passwordHash String?
+  expiresAt    DateTime?
+  accessLevel  AccessLevel
+  createdAt    DateTime     @default(now())
+
+  @@index([resourceType, resourceId])
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String
+  revoked   Boolean  @default(false)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+// ---------------------------------------------------------------------------
+// Médiakönyvtár és külső metaadat-integráció (10. fejezet)
+//
+// A tárolás változatlan: a filmek és sorozatok ugyanúgy a Folder/File
+// hierarchiában élnek, mint bármely más fájl. Az alábbi modellek NEM új
+// tárolási módot vezetnek be, hanem egy *indexet* képeznek egy meglévő mappa
+// fölé — ez a Plex/Jellyfin "library root + metadata agent" mintája
+// (2. fejezet, piackutatás).
+// ---------------------------------------------------------------------------
+
+enum MediaKind {
+  MOVIE
+  SERIES
+}
+
+/// A fájlnév-alapú felismerés kimenetele. A `MANUAL` azt jelöli, hogy a
+/// felhasználó kézzel javította a párosítást — ezt az ismételt szkennelés
+/// sosem írja felül (10.6 alfejezet).
+enum MatchStatus {
+  MATCHED
+  UNMATCHED
+  MANUAL
+}
+
+/// Egy mappa kijelölése film- vagy sorozatkönyvtárként.
+model MediaLibrary {
+  id         String       @id @default(uuid())
+  name       String
+  kind       MediaKind
+  folderId   String
+  folder     Folder       @relation(fields: [folderId], references: [id], onDelete: Cascade)
+  ownerId    String
+  owner      User         @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  lastScanAt DateTime?
+  titles     MediaTitle[]
+  createdAt  DateTime     @default(now())
+  updatedAt  DateTime     @updatedAt
+
+  // Ugyanazt a mappát egy felhasználó csak egyszer jelölheti ki könyvtárként.
+  @@unique([ownerId, folderId])
+  @@index([ownerId])
+}
+
+/// A "mű" szintje: egy film vagy egy teljes sorozat (nem epizód).
+model MediaTitle {
+  id          String         @id @default(uuid())
+  libraryId   String
+  library     MediaLibrary   @relation(fields: [libraryId], references: [id], onDelete: Cascade)
+  kind        MediaKind
+  /// MOVIE esetén a filmet hordozó fájl; SERIES esetén `null`, mert ott az
+  /// epizódok (MediaEpisode) hordozzák a fájlokat.
+  fileId      String?        @unique
+  file        File?          @relation(fields: [fileId], references: [id], onDelete: Cascade)
+  imdbId      String?
+  title       String
+  /// A fájlnévből kinyert, kereséshez használt nyers cím. Azért tároljuk, mert
+  /// az ismételt szkennelés ez alapján ismeri fel a már feldolgozott sorozatokat,
+  /// a kézi újrapárosítás pedig ezzel tölti elő a keresőmezőt.
+  parsedTitle String
+  /// Sorozatnál tartomány is lehet (pl. "2008–2013"), ezért szöveg, nem szám.
+  year        String?
+  plot        String?
+  genres      String[]
+  director    String?
+  actors      String?
+  runtime     String?
+  imdbRating  Float?
+  /// A helyben gyorsítótárazott borító tárolási kulcsa. A poszter egyszer töltődik
+  /// le, utána a könyvtár böngészése nem generál külső kérést (NFR-2, 10.3 alfejezet).
+  posterKey   String?
+  matchStatus MatchStatus    @default(UNMATCHED)
+  episodes    MediaEpisode[]
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  @@index([libraryId])
+  @@index([imdbId])
+}
+
+/// Egy sorozat egy epizódja — pontosan egy fájlhoz kötve.
+model MediaEpisode {
+  id         String     @id @default(uuid())
+  titleId    String
+  title      MediaTitle @relation(fields: [titleId], references: [id], onDelete: Cascade)
+  fileId     String     @unique
+  file       File       @relation(fields: [fileId], references: [id], onDelete: Cascade)
+  season     Int
+  episode    Int
+  name       String?
+  /// Az epizód-leírás csak igény szerint (a felhasználó megnyitásakor) töltődik be,
+  /// hogy a szkennelés ne merítse ki az OMDb napi kvótáját (10.4 alfejezet).
+  plot       String?
+  airDate    String?
+  imdbRating Float?
+  createdAt  DateTime   @default(now())
+  updatedAt  DateTime   @updatedAt
+
+  @@unique([titleId, season, episode])
+  @@index([titleId])
+}

@@ -1,0 +1,33 @@
+sequenceDiagram
+    participant U as Felhasználó
+    participant A as EntryTile + useEntryActions
+    participant M as ContextMenu
+    participant P as InfoPanel
+    participant G as ResourceAccessGuard
+    participant F as FilesService
+    participant D as PostgreSQL
+    participant S as sharp / ffprobe (fájlfejléc)
+
+    U->>A: jobb kattintás / Shift+F10 / "⋯" gomb
+    A->>M: openFromEvent(esemény, menüpontok, cím)
+    M->>M: méret (offsetWidth/Height), igazítás a nézetablakhoz, fókusz az első menüponton
+    U->>M: "Információ" (vagy I billentyű a fájlon)
+    M->>A: bezárás, majd onSelect → showInfo(entry)
+    A->>P: az információs panel megjelenik (töltő váz)
+    P->>G: GET /api/files/:id/details
+    G->>D: File.ownerId, Permission (VIEW)
+    alt nincs jogosultság
+        G-->>P: 403 Forbidden
+    else jogosultság megvan
+        G->>F: továbbengedi → FilesController → getDetails(id)
+        F->>D: File + tulajdonos
+        F->>F: describeFileType(név, MIME) — kiterjesztés, típus, típusnév
+        par
+            F->>D: rekurzív CTE — a mappa útvonala a gyökértől
+        and
+            F->>S: probeMediaMetadata(útvonal, típus)
+            S-->>F: felbontás és EXIF, illetve hossz, kodekek, képfrekvencia
+        end
+        F-->>P: FileDetailsDto
+        P->>P: magyar formázás, EXIF felvételi idő időzóna nélkül
+    end

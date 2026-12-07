@@ -1,0 +1,47 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Build outputs
+.next/
+out/
+dist/
+build/
+
+# Environment variables
+.env
+.env.local
+.env.*.local
+
+# Secrets / API keys (never commit)
+apis.txt
+*.key
+*.pem
+
+# Logs
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+*.log
+
+# Editor/OS
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Prisma
+app/backend/prisma/migrations/dev.db*
+
+# Uploaded media (local dev storage, not versioned)
+app/backend/storage/
+
+# Docker
+docker-compose.override.yml
+
+# Playwright (bongeszos tesztek, 11. fejezet)
+app/frontend/test-results/
+app/frontend/playwright-report/
+
+# LibreOffice zárolófájlok (megnyitott dokumentumok)
+.~lock.*#

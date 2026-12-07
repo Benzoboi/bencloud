@@ -1,0 +1,35 @@
+sequenceDiagram
+    participant B as Böngésző (localStorage)
+    participant AP as AuthProvider
+    participant AG as AuthGuard
+    participant API as ApiClient
+    participant S as Backend (/api)
+
+    Note over AP: Oldalbetöltés — a komponensfa első renderelése
+    AP->>AP: useState: user=null, isLoading=true
+    AG->>AG: isLoading=true -> "Betöltés…" jelenik meg
+
+    AP->>API: useEffect: tryRestoreSession()
+    API->>B: localStorage.getItem(refreshToken)
+    alt nincs mentett refresh token
+        API-->>AP: false
+        AP->>AP: setIsLoading(false)
+        AG->>AG: !user -> router.replace('/login')
+    else van mentett refresh token
+        API->>S: POST /auth/refresh {refreshToken}
+        alt érvényes
+            S-->>API: 200 {accessToken, refreshToken}
+            API->>B: localStorage.setItem(új refreshToken)
+            API-->>AP: true
+            AP->>S: GET /users/me (Bearer accessToken)
+            S-->>AP: 200 UserProfile
+            AP->>AP: setUser(profile), setIsLoading(false)
+            AG->>AG: user!=null -> a védett tartalom megjelenik
+        else lejárt/visszavont
+            S-->>API: 401
+            API->>B: localStorage.removeItem(refreshToken)
+            API-->>AP: false
+            AP->>AP: setIsLoading(false)
+            AG->>AG: !user -> router.replace('/login')
+        end
+    end

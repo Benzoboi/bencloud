@@ -1,0 +1,26 @@
+sequenceDiagram
+    participant K as Kliens (video- vagy audio-elem)
+    participant N as Nginx
+    participant G as ResourceAccessGuard
+    participant C as MediaController
+    participant S as StorageService
+
+    K->>N: GET /api/media/:fileId/stream (Range: bytes=1000000-)
+    N->>G: proxy_pass (proxy_buffering off)
+    G->>G: PermissionsService.hasFileAccess(VIEW) — közvetlen vagy örökölt jog
+    alt nincs jogosultság
+        G-->>K: 403 Forbidden
+    else jogosultság megvan
+        C->>C: resolveStreamSource — az eredeti fájl, vagy a lejátszhatóvá alakított,<br/>illetve a kért hangsávra átcsomagolt változat (13. fejezet)
+        C->>S: getSize(storageKey)
+        C->>C: Range fejléc feldolgozása -> start/end
+        alt nincs Range fejléc
+            C->>S: createReadStream(storageKey)
+            S-->>K: 200 OK, a teljes fájl
+        else érvénytelen tartomány
+            C-->>K: 416 Range Not Satisfiable
+        else érvényes tartomány
+            C->>S: createReadStream(storageKey, {start, end})
+            S-->>K: 206 Partial Content + Content-Range (stream pipe-olva)
+        end
+    end

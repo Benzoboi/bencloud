@@ -1,0 +1,25 @@
+sequenceDiagram
+    participant K as Kliens
+    participant N as Nginx
+    participant G as ResourceAccessGuard
+    participant F as FilesService
+    participant S as StorageService (lemez)
+    participant D as PostgreSQL
+    participant M as MediaService (async)
+
+    K->>N: POST /api/folders/:folderId/files (multipart, Bearer token)
+    N->>G: proxy_pass
+    G->>D: PermissionsService.hasFolderAccess(folderId, EDIT) — tulajdonos, közvetlen és örökölt jog
+    alt nincs jogosultság
+        G-->>K: 403 Forbidden
+    else jogosultság megvan
+        Note over N,F: Multer diskStorage a StorageService.tempDir-be írja a nyers bájtokat
+        N->>F: FilesService.upload(user, folderId, multerFile)
+        F->>S: buildKey() + adopt(tempPath, key) — atomi rename
+        S-->>F: tényleges méret (bájt)
+        F->>D: File.create({ name, folderId, storageKey, sizeBytes, mimeType })
+        F->>M: generateThumbnailAsync() — fire-and-forget, nem várja meg
+        F-->>K: 201 { id, name, mimeType, sizeBytes, thumbnailKey: null, ... }
+        M->>S: sharp/ffmpeg a forrásfájlon
+        M->>D: UPDATE "File" SET "thumbnailKey" (nyers SQL, az updatedAt nem változik)
+    end

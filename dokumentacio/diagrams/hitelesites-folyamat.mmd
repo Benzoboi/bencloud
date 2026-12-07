@@ -1,0 +1,48 @@
+sequenceDiagram
+    participant K as Kliens (böngésző)
+    participant N as Nginx
+    participant A as AuthModule
+    participant S as JwtStrategy (guard)
+    participant U as UsersController
+    participant D as PostgreSQL (User, RefreshToken)
+
+    K->>N: POST /api/auth/register {email, username, password}
+    N->>A: proxy_pass
+    A->>D: findFirst (email/username ütközés?)
+    D-->>A: nincs találat
+    A->>A: bcrypt.hash(password, 12)
+    A->>D: User.create(passwordHash)
+    A->>D: RefreshToken.create(hash(refreshToken))
+    A-->>K: 201 {accessToken, refreshToken}
+
+    Note over K,A: Bejelentkezés (login) ugyanígy, meglévő felhasználóra bcrypt.compare()-rel
+
+    K->>N: GET /api/users/me (Authorization: Bearer accessToken)
+    N->>S: proxy_pass
+    S->>S: JWT aláírás + lejárat ellenőrzése
+    S->>D: User.findUnique(payload.sub)
+    D-->>S: user (isActive?)
+    alt isActive === false
+        S-->>K: 401 Unauthorized
+    else isActive === true
+        S->>U: továbbengedi (req.user)
+        U->>D: User.findUnique (jelszó-hash nélkül)
+        U-->>K: 200 {id, email, username, role, isActive, createdAt}
+    end
+
+    Note over K,D: Access token lejárta után: refresh
+
+    K->>N: POST /api/auth/refresh {refreshToken}
+    N->>A: proxy_pass
+    A->>A: verifyAsync(refreshToken, JWT_REFRESH_SECRET)
+    A->>D: RefreshToken.findFirst(hash, revoked=false, expiresAt>now)
+    D-->>A: stored token
+    A->>D: User.findUnique — a fiók még aktív?
+    A->>D: RefreshToken.update(revoked=true) — rotáció
+    A->>D: RefreshToken.create (új pár)
+    A-->>K: 200 {accessToken, refreshToken}
+
+    K->>N: POST /api/auth/logout {refreshToken}
+    N->>A: proxy_pass
+    A->>D: RefreshToken.updateMany(revoked=true)
+    A-->>K: 200 OK

@@ -1,0 +1,51 @@
+%% Komponensdiagram - otthoni média- és fájlszerver (BenzoLak), a végleges rendszer.
+%% A konténerek a docker-compose.yml szolgáltatásai; a backenden belüli nyilak a
+%% NestJS-modulok tényleges függőségei (*.module.ts importok és injektált szolgáltatások).
+%% Renderelhető: https://mermaid.live vagy VS Code Mermaid preview
+flowchart TB
+    B["Böngésző"]
+
+    subgraph HOST["Otthoni szerver - Docker Compose"]
+        direction TB
+        N["nginx konténer<br/>reverse proxy, egyetlen belépési pont"]
+        FE["frontend konténer<br/>Next.js szerver"]
+
+        subgraph BE["backend konténer - NestJS"]
+            direction TB
+            subgraph ONALLO["Önálló modulok"]
+                direction LR
+                AUTH["AuthModule<br/>regisztráció, bejelentkezés, JWT"]
+                USERS["UsersModule<br/>profil, admin, felhasználókereső"]
+                SEARCH["SearchModule<br/>névtöredékes keresés"]
+                TRASH["TrashModule<br/>lomtár"]
+            end
+            subgraph RES["Erőforrás-modulok"]
+                direction LR
+                FOLDERS["FoldersModule<br/>mappák"]
+                FILES["FilesModule<br/>feltöltés, letöltés, másolás"]
+                MEDIA["MediaModule<br/>miniatűr, stream, átalakítás"]
+                LIB["MediaLibraryModule<br/>szkennelés, OMDb-kliens"]
+            end
+            subgraph INFRA["Közös szolgáltatások"]
+                direction LR
+                PERM["PermissionsModule<br/>ResourceAccessGuard, megosztás"]
+                STORAGE["StorageModule<br/>StorageService"]
+                PRISMA["PrismaModule<br/>PrismaService - minden modul<br/>ezen keresztül éri el az adatbázist"]
+            end
+        end
+
+        DB[("postgres konténer<br/>PostgreSQL 16")]
+        VOL[/"media_storage kötet<br/>fájlok, miniatűrök, átalakított videók, borítók"/]
+    end
+
+    OMDB["OMDb API<br/>opcionális, külső szolgáltatás"]
+
+    B -- "HTTP (HTTP_PORT, alapértelmezés: 80)" --> N
+    N -- "/ (oldalak)" --> FE
+    N -- "/api/" --> BE
+    TRASH -- "FoldersService, FilesService" --> RES
+    RES -. "jogosultság-ellenőrzés" .-> PERM
+    RES -- "fájlműveletek" --> STORAGE
+    LIB -. "cím + év" .-> OMDB
+    PRISMA --> DB
+    STORAGE --> VOL
